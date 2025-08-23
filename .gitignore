@@ -1,0 +1,105 @@
+# =========================================
+# GUI Undirected Graph Editor - .gitignore
+# =========================================
+
+# ビルド成果物
+build/
+bin/
+obj/
+out/
+
+# Visual Studio / VS Code 生成ファイル
+.vs/
+.vscode/settings.json
+.vscode/launch.json
+.vscode/tasks.json
+*.vcxproj
+*.vcxproj.filters
+*.vcxproj.user
+*.sln
+*.suo
+*.user
+
+# CMake生成ファイル
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+Makefile
+*.cmake
+!CMakeLists.txt
+
+# 実行ファイル
+*.exe
+*.dll
+*.so
+*.dylib
+
+# オブジェクトファイル
+*.o
+*.obj
+*.a
+*.lib
+
+# デバッグファイル
+*.pdb
+*.ilk
+*.exp
+
+# 一時ファイル
+*.tmp
+*.temp
+*~
+*.swp
+*.swo
+
+# ログファイル
+*.log
+
+# アプリケーション設定ファイル（ユーザー固有）
+imgui.ini
+config.ini
+
+# 生成されるグラフファイル（サンプルは残す）
+*.json
+!graph.json
+!graph2.json
+
+# OS固有ファイル
+# Windows
+Thumbs.db
+Desktop.ini
+$RECYCLE.BIN/
+
+# macOS
+.DS_Store
+.AppleDouble
+.LSOverride
+
+# Linux
+*~
+
+# プロジェクト固有の除外
+# アイコンファイル（実際のアイコンは含めない、プレースホルダーのみ）
+resources/app_icon.ico
+!resources/app_icon.ico.placeholder
+
+# バックアップファイル
+*.bak
+*.backup
+
+# パッケージファイル
+*.zip
+*.tar.gz
+*.7z
+
+# IDE固有
+*.cbp
+*.layout
+*.depend
+
+# MinGW/GCC固有
+*.exe.stackdump
+
+# コンパイラ固有
+*.gch
+*.pch

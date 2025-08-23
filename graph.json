@@ -1,0 +1,21 @@
+{
+  "edges": [
+    {
+      "from": 1,
+      "to": 2
+    }
+  ],
+  "nodes": [
+    {
+      "id": 1,
+      "label": "aa"
+    },
+    {
+      "id": 2,
+      "info": {
+        "aaa": "bbb"
+      },
+      "label": "bb"
+    }
+  ]
+}
