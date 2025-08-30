@@ -10,7 +10,7 @@ using json = nlohmann::json;
 struct Node {
     int id;
     std::string label;
-    std::map<std::string, std::string> info;
+    json info;  // JSON型に変更して再帰的なデータ構造をサポート
     
     // GUI用の一時的な位置情報（保存されない）
     float x = 0.0f;
@@ -56,10 +56,11 @@ public:
     const std::vector<Edge>& getEdges() const { return edges; }
     
     // ノード情報操作
-    bool setNodeInfo(int id, const std::string& key, const std::string& value);
+    bool setNodeInfo(int id, const std::string& key, const json& value);
     bool removeNodeInfo(int id, const std::string& key);
     bool setNodeLabel(int id, const std::string& label);
     bool renameNodeInfoKey(int id, const std::string& oldKey, const std::string& newKey);
+    json* getNodeInfo(int id, const std::string& key);  // 特定キーの値を取得
     
     // JSON操作
     json toJson() const;

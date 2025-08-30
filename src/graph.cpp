@@ -94,7 +94,7 @@ bool Graph::removeEdge(int from, int to) {
     return false;
 }
 
-bool Graph::setNodeInfo(int id, const std::string& key, const std::string& value) {
+bool Graph::setNodeInfo(int id, const std::string& key, const json& value) {
     Node* node = getNode(id);
     if (node) {
         saveState(); // 操作前の状態を保存
@@ -106,7 +106,7 @@ bool Graph::setNodeInfo(int id, const std::string& key, const std::string& value
 
 bool Graph::removeNodeInfo(int id, const std::string& key) {
     Node* node = getNode(id);
-    if (node && node->info.find(key) != node->info.end()) {
+    if (node && node->info.contains(key)) {
         saveState(); // 操作前の状態を保存
         node->info.erase(key);
         return true;
@@ -126,14 +126,22 @@ bool Graph::setNodeLabel(int id, const std::string& label) {
 
 bool Graph::renameNodeInfoKey(int id, const std::string& oldKey, const std::string& newKey) {
     Node* node = getNode(id);
-    if (node && oldKey != newKey && !newKey.empty() && node->info.find(oldKey) != node->info.end()) {
+    if (node && oldKey != newKey && !newKey.empty() && node->info.contains(oldKey)) {
         saveState(); // 操作前の状態を保存
-        std::string value = node->info[oldKey];
+        json value = node->info[oldKey];
         node->info.erase(oldKey);
         node->info[newKey] = value;
         return true;
     }
     return false;
+}
+
+json* Graph::getNodeInfo(int id, const std::string& key) {
+    Node* node = getNode(id);
+    if (node && node->info.contains(key)) {
+        return &(node->info[key]);
+    }
+    return nullptr;
 }
 
 json Graph::toJson() const {
@@ -174,10 +182,8 @@ bool Graph::fromJson(const json& j) {
                 node.id = nodeJson["id"];
                 node.label = nodeJson["label"];
                 
-                if (nodeJson.contains("info") && nodeJson["info"].is_object()) {
-                    for (auto& [key, value] : nodeJson["info"].items()) {
-                        node.info[key] = value.get<std::string>();
-                    }
+                if (nodeJson.contains("info")) {
+                    node.info = nodeJson["info"];  // JSON型なので直接代入
                 }
                 
                 nodes.push_back(node);

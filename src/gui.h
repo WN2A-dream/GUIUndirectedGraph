@@ -46,6 +46,13 @@ private:
     std::vector<NodeAnimation> nodeAnimations;
     std::vector<NodeCreationAnimation> creationAnimations;
     
+    // JSON編集用の選択状態
+    int selectedJsonTarget = -1;
+    std::string selectedJsonTargetName = "";
+    
+    // TreeNode展開状態管理用
+    std::vector<std::string> treeNodesToExpand;
+    
     // ノードのレイアウト管理
     void arrangeNodesInCircle();
     void updateAnimations(float deltaTime);
@@ -63,6 +70,21 @@ private:
     // ファイル変更状態管理
     void markAsModified();
     void markAsSaved();
+    
+    // JSON編集ヘルパー関数
+    bool renderJsonEditor(json& jsonValue, const std::string& key = "", int depth = 0);
+    bool renderJsonValue(json& value, const std::string& label, int depth = 0, 
+                        std::vector<std::pair<std::string, json*>>* targets = nullptr, 
+                        int* selectedTarget = nullptr);
+    void renderJsonObject(json& obj, int depth = 0, 
+                         std::vector<std::pair<std::string, json*>>* targets = nullptr, 
+                         int* selectedTarget = nullptr);
+    void renderJsonArray(json& arr, int depth = 0, 
+                        std::vector<std::pair<std::string, json*>>* targets = nullptr, 
+                        int* selectedTarget = nullptr);
+    void collectAddTargets(const json& value, std::vector<std::pair<std::string, json*>>& targets, const std::string& path, json* parentPtr = nullptr);
+    bool handleValueInput(json* targetJson, const char* keyBuffer, int valueType, bool shouldAdd, bool isObject);
+    void expandTreeNodePath(const std::string& targetName);  // TreeNode展開用
     
 public:
     GraphGUI() = default;

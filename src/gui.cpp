@@ -489,10 +489,10 @@ void GraphGUI::renderNodeEditor() {
     
     ImVec2 center = ImGui::GetMainViewport()->GetCenter();
     ImGui::SetNextWindowPos(center, ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-    ImGui::SetNextWindowSize(ImVec2(400, 0)); // 自動高さ調整
+    ImGui::SetNextWindowSize(ImVec2(600, 500), ImGuiCond_Appearing); // 可変サイズ、初期値設定
+    ImGui::SetNextWindowSizeConstraints(ImVec2(400, 300), ImVec2(800, 700)); // サイズ制約
     
-    if (!ImGui::Begin("##NodeEditor", &showNodeEditor, 
-                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoCollapse)) {
+    if (!ImGui::Begin("Node Editor##NodeEditor", &showNodeEditor, ImGuiWindowFlags_None)) { // スクロール・リサイズ可能
         ImGui::End();
         return;
     }
@@ -574,89 +574,10 @@ void GraphGUI::renderNodeEditor() {
             ImGui::Text("Node Information:");
             ImGui::Separator();
             
-            // 既存の情報を表示・編集
-            std::vector<std::string> keysToRemove;
-            int infoIndex = 0;
-            for (auto& [key, value] : node->info) {
-                ImGui::PushID(infoIndex);
-                
-                char keyBuffer[256];
-                char valueBuffer[256];
-                strcpy_s(keyBuffer, sizeof(keyBuffer), key.c_str());
-                strcpy_s(valueBuffer, sizeof(valueBuffer), value.c_str());
-                
-                ImGui::Columns(3, nullptr, false);
-                ImGui::SetColumnWidth(0, 120);
-                ImGui::SetColumnWidth(1, 150);
-                ImGui::SetColumnWidth(2, 80);
-                
-                bool keyChanged = ImGui::InputText("##key", keyBuffer, sizeof(keyBuffer));
-                ImGui::NextColumn();
-                bool valueChanged = ImGui::InputText("##value", valueBuffer, sizeof(valueBuffer));
-                ImGui::NextColumn();
-                if (ImGui::Button("Delete")) {
-                    keysToRemove.push_back(key);
-                }
-                ImGui::NextColumn();
-                ImGui::Columns(1);
-                
-                // 値の更新
-                std::string newKey = keyBuffer;
-                std::string newValue = valueBuffer;
-                
-                if (keyChanged && newKey != key && !newKey.empty()) {
-                    // キー名が変更された場合
-                    if (graph.renameNodeInfoKey(selectedNodeId, key, newKey)) {
-                        markAsModified();
-                    }
-                }
-                
-                if (valueChanged && !newKey.empty()) {
-                    // 値が変更された場合（キーが変更されていた場合は新しいキー名を使用）
-                    std::string actualKey = (newKey != key && !newKey.empty()) ? newKey : key;
-                    if (graph.setNodeInfo(selectedNodeId, actualKey, newValue)) {
-                        markAsModified();
-                    }
-                }
-                
-                ImGui::PopID();
-                infoIndex++;
+            // JSON編集エディタを使用
+            if (renderJsonEditor(node->info)) {
+                markAsModified();
             }
-            
-            // 削除する項目を実際に削除（ループ終了後）
-            for (const auto& keyToRemove : keysToRemove) {
-                if (graph.removeNodeInfo(selectedNodeId, keyToRemove)) {
-                    markAsModified();
-                }
-            }
-            
-            ImGui::Spacing();
-            ImGui::Text("Add New Information:");
-            ImGui::Separator();
-            
-            static char keyBuffer[256] = "";
-            static char valueBuffer[256] = "";
-            
-            ImGui::Columns(2, nullptr, false);
-            ImGui::SetColumnWidth(0, 120);
-            ImGui::SetColumnWidth(1, 200);
-            
-            bool keyChanged = ImGui::InputText("##newkey", keyBuffer, sizeof(keyBuffer));
-            ImGui::NextColumn();
-            bool valueChanged = ImGui::InputText("##newvalue", valueBuffer, sizeof(valueBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
-            ImGui::NextColumn();
-            ImGui::Columns(1);
-            
-            // Enterキーで情報を追加
-            if (valueChanged && strlen(keyBuffer) > 0 && strlen(valueBuffer) > 0) {
-                if (graph.setNodeInfo(selectedNodeId, keyBuffer, valueBuffer)) {
-                    markAsModified();
-                    memset(keyBuffer, 0, sizeof(keyBuffer));
-                    memset(valueBuffer, 0, sizeof(valueBuffer));
-                }
-            }
-            
-            ImGui::Text("Tip: Press Enter in value field to add information");
             
             ImGui::Spacing();
             ImGui::Separator();
@@ -952,4 +873,425 @@ void GraphGUI::markAsModified() {
 
 void GraphGUI::markAsSaved() {
     isModified = false;
+}
+
+// JSON編集機能の実装
+bool GraphGUI::renderJsonEditor(json& jsonValue, const std::string& key, int depth) {
+    bool changed = false;
+    
+    // 新しいプロパティ追加用のUI
+    static char newKeyBuffer[256] = "";
+    static char newValueBuffer[1024] = "";
+    static int selectedValueType = 0; // 0: string, 1: number, 2: bool, 3: object, 4: array
+    static int selectedTarget = 0; // 追加先のターゲット選択
+    
+    ImGui::PushID(("json_editor_" + key).c_str());
+    
+    // 追加可能な場所を収集（最初に行う）
+    std::vector<std::pair<std::string, json*>> addTargets;
+    collectAddTargets(jsonValue, addTargets, key.empty() ? "Root" : key, &jsonValue);
+    
+    // 既存のプロパティを表示・編集
+    if (jsonValue.is_object()) {
+        changed |= renderJsonValue(jsonValue, key.empty() ? "Root Object" : key, depth, &addTargets, &selectedTarget);
+    } else if (jsonValue.is_array()) {
+        changed |= renderJsonValue(jsonValue, key.empty() ? "Root Array" : key, depth, &addTargets, &selectedTarget);
+    } else if (jsonValue.empty()) {
+        // 空の場合は初期化選択肢を提供
+        ImGui::Text("Initialize as:");
+        if (ImGui::Button("Object")) {
+            jsonValue = json::object();
+            changed = true;
+        }
+        ImGui::SameLine();
+        if (ImGui::Button("Array")) {
+            jsonValue = json::array();
+            changed = true;
+        }
+    } else {
+        changed |= renderJsonValue(jsonValue, key, depth, &addTargets, &selectedTarget);
+    }
+    
+    // 追加UIを表示（追加可能な場所がある場合のみ）
+    if (!addTargets.empty()) {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Text("Add New Element:");
+        
+        // 選択中のターゲットを表示
+        if (selectedTarget < (int)addTargets.size() && selectedTarget >= 0) {
+            ImGui::Text("Add to: %s", addTargets[selectedTarget].first.c_str());
+        } else {
+            ImGui::Text("Add to: (none selected)");
+            selectedTarget = 0; // デフォルトで最初のターゲットを選択
+        }
+        
+        if (selectedTarget < (int)addTargets.size()) {
+            json* targetJson = addTargets[selectedTarget].second;
+            std::string targetName = addTargets[selectedTarget].first;
+            
+            if (targetJson->is_object()) {
+                // オブジェクトへの追加
+                ImGui::Columns(3, nullptr, false);
+                ImGui::SetColumnWidth(0, 120);
+                ImGui::SetColumnWidth(1, 120);
+                ImGui::SetColumnWidth(2, 80);
+                
+                bool enterPressed = ImGui::InputText("Key##newkey", newKeyBuffer, sizeof(newKeyBuffer), ImGuiInputTextFlags_EnterReturnsTrue);
+                ImGui::NextColumn();
+                
+                const char* valueTypes[] = {"String", "Number", "Boolean", "Object", "Array"};
+                ImGui::Combo("Type##valuetype", &selectedValueType, valueTypes, 5);
+                ImGui::NextColumn();
+                
+                bool shouldAdd = ImGui::Button("Add##addobject") || enterPressed;
+                ImGui::NextColumn();
+                ImGui::Columns(1);
+                
+                // 値入力UI（型に応じて変更）
+                if (handleValueInput(targetJson, newKeyBuffer, selectedValueType, shouldAdd, true)) {
+                    changed = true;
+                    // 要素が追加された場合、該当するTreeNodeを展開
+                    expandTreeNodePath(targetName);
+                }
+                
+            } else if (targetJson->is_array()) {
+                // 配列への追加
+                ImGui::Columns(2, nullptr, false);
+                ImGui::SetColumnWidth(0, 120);
+                ImGui::SetColumnWidth(1, 80);
+                
+                const char* valueTypes[] = {"String", "Number", "Boolean", "Object", "Array"};
+                ImGui::Combo("Type##arrayvaluetype", &selectedValueType, valueTypes, 5);
+                ImGui::NextColumn();
+                
+                bool shouldAdd = ImGui::Button("Add##addarray");
+                // 配列の場合、Enterキーでも追加（フォーカスがComboにある場合）
+                if (ImGui::IsKeyPressed(ImGuiKey_Enter)) {
+                    shouldAdd = true;
+                }
+                ImGui::NextColumn();
+                ImGui::Columns(1);
+                
+                // 値入力UI（配列用）
+                if (handleValueInput(targetJson, "", selectedValueType, shouldAdd, false)) {
+                    changed = true;
+                    // 要素が追加された場合、該当するTreeNodeを展開
+                    expandTreeNodePath(targetName);
+                }
+            }
+        }
+    }
+    
+    ImGui::PopID();
+    return changed;
+}
+
+bool GraphGUI::renderJsonValue(json& value, const std::string& label, int depth, 
+                               std::vector<std::pair<std::string, json*>>* targets, 
+                               int* selectedTarget) {
+    bool changed = false;
+    
+    ImGui::PushID((label + "_" + std::to_string(depth)).c_str());
+    
+    // インデントを追加
+    for (int i = 0; i < depth; i++) {
+        ImGui::Indent(20.0f);
+    }
+    
+    if (value.is_object()) {
+        // TreeNodeでオブジェクトを表示（開閉無効化）
+        std::string nodeLabel = label + " (Object)";
+        
+        // 常に展開状態を維持し、三角アイコンを非表示
+        bool nodeOpen = ImGui::TreeNodeEx(nodeLabel.c_str(), 
+            ImGuiTreeNodeFlags_DefaultOpen | 
+            ImGuiTreeNodeFlags_OpenOnArrow | 
+            ImGuiTreeNodeFlags_OpenOnDoubleClick |
+            ImGuiTreeNodeFlags_SpanAvailWidth);
+        
+        // クリック処理（選択用）
+        if (ImGui::IsItemClicked() && targets && selectedTarget) {
+            // このターゲットのインデックスを見つける
+            for (size_t i = 0; i < targets->size(); ++i) {
+                if ((*targets)[i].second == &value) {
+                    *selectedTarget = (int)i;
+                    break;
+                }
+            }
+        }
+        
+        // DeleteボタンとTreeNode処理は元のまま
+        if (depth > 0) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(("Delete##" + label + std::to_string(depth)).c_str())) {
+                value = json();
+                changed = true;
+            }
+        }
+        
+        if (nodeOpen) {
+            renderJsonObject(value, depth + 1, targets, selectedTarget);
+            ImGui::TreePop();
+        }
+        
+    } else if (value.is_array()) {
+        // TreeNodeで配列を表示（開閉無効化）
+        std::string nodeLabel = label + " (Array)";
+        
+        // 常に展開状態を維持し、三角アイコンを非表示
+        bool nodeOpen = ImGui::TreeNodeEx(nodeLabel.c_str(), 
+            ImGuiTreeNodeFlags_DefaultOpen | 
+            ImGuiTreeNodeFlags_OpenOnArrow | 
+            ImGuiTreeNodeFlags_OpenOnDoubleClick |
+            ImGuiTreeNodeFlags_SpanAvailWidth);
+        
+        // クリック処理（選択用）
+        if (ImGui::IsItemClicked() && targets && selectedTarget) {
+            // このターゲットのインデックスを見つける
+            for (size_t i = 0; i < targets->size(); ++i) {
+                if ((*targets)[i].second == &value) {
+                    *selectedTarget = (int)i;
+                    break;
+                }
+            }
+        }
+        
+        // DeleteボタンとTreeNode処理は元のまま
+        if (depth > 0) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(("Delete##" + label + std::to_string(depth)).c_str())) {
+                value = json();
+                changed = true;
+            }
+        }
+        
+        if (nodeOpen) {
+            renderJsonArray(value, depth + 1, targets, selectedTarget);
+            ImGui::TreePop();
+        }
+        
+    } else {
+        // プリミティブ値の編集（表示構成を統一）
+        // インデントを追加してTreeNodeと同じ見た目にする
+        std::string typeLabel;
+        if (value.is_string()) {
+            typeLabel = label + " (String)";
+        } else if (value.is_number()) {
+            typeLabel = label + " (Number)";
+        } else if (value.is_boolean()) {
+            typeLabel = label + " (Boolean)";
+        } else {
+            typeLabel = label + " (null)";
+        }
+        
+        ImGui::Text("%s", typeLabel.c_str());
+        
+        if (depth > 0) {
+            ImGui::SameLine();
+            if (ImGui::SmallButton(("Delete##" + label + std::to_string(depth)).c_str())) {
+                value = json();
+                changed = true;
+            }
+        }
+        
+        // 値編集UI
+        ImGui::Indent(20.0f);
+        static char editBuffer[1024];
+        if (value.is_string()) {
+            strcpy_s(editBuffer, sizeof(editBuffer), value.get<std::string>().c_str());
+            if (ImGui::InputText("##edit", editBuffer, sizeof(editBuffer))) {
+                value = std::string(editBuffer);
+                changed = true;
+            }
+        } else if (value.is_number()) {
+            snprintf(editBuffer, sizeof(editBuffer), "%.6g", value.get<double>());
+            if (ImGui::InputText("##edit", editBuffer, sizeof(editBuffer))) {
+                try {
+                    value = std::stod(editBuffer);
+                    changed = true;
+                } catch (...) {
+                    // 無効な場合は文字列として扱う
+                    value = std::string(editBuffer);
+                    changed = true;
+                }
+            }
+        } else if (value.is_boolean()) {
+            bool boolVal = value.get<bool>();
+            if (ImGui::Checkbox("##edit", &boolVal)) {
+                value = boolVal;
+                changed = true;
+            }
+        } else {
+            ImGui::Text("(null)");
+        }
+        ImGui::Unindent(20.0f);
+    }
+    
+    // インデントを元に戻す
+    for (int i = 0; i < depth; i++) {
+        ImGui::Unindent(20.0f);
+    }
+    
+    ImGui::PopID();
+    return changed;
+}
+
+void GraphGUI::renderJsonObject(json& obj, int depth, 
+                                std::vector<std::pair<std::string, json*>>* targets, 
+                                int* selectedTarget) {
+    std::vector<std::string> keysToDelete;
+    
+    for (auto& [key, value] : obj.items()) {
+        if (renderJsonValue(value, key, depth, targets, selectedTarget)) {
+            // 値が変更された場合、nullになった値は削除
+            if (value.is_null()) {
+                keysToDelete.push_back(key);
+            }
+        }
+    }
+    
+    // null値のキーを削除
+    for (const auto& keyToDelete : keysToDelete) {
+        obj.erase(keyToDelete);
+    }
+}
+
+void GraphGUI::renderJsonArray(json& arr, int depth, 
+                               std::vector<std::pair<std::string, json*>>* targets, 
+                               int* selectedTarget) {
+    std::vector<int> indicesToDelete;
+    
+    for (size_t i = 0; i < arr.size(); ++i) {
+        if (renderJsonValue(arr[i], "[" + std::to_string(i) + "]", depth, targets, selectedTarget)) {
+            // 値が変更された場合、nullになった値は削除対象に
+            if (arr[i].is_null()) {
+                indicesToDelete.push_back(i);
+            }
+        }
+    }
+    
+    // null値のインデックスを削除（逆順で削除）
+    for (auto it = indicesToDelete.rbegin(); it != indicesToDelete.rend(); ++it) {
+        arr.erase(arr.begin() + *it);
+    }
+}
+
+void GraphGUI::collectAddTargets(const json& value, std::vector<std::pair<std::string, json*>>& targets, const std::string& path, json* parentPtr) {
+    // 渡されたポインタを使用（編集のため）
+    json* mutableValue = parentPtr;
+    
+    if (value.is_object()) {
+        targets.push_back({path + " (Object)", mutableValue});
+        
+        // オブジェクトの子要素も再帰的に処理
+        for (const auto& [key, childValue] : value.items()) {
+            json* childPtr = &((*mutableValue)[key]);
+            collectAddTargets(childValue, targets, path + "." + key, childPtr);
+        }
+    } else if (value.is_array()) {
+        targets.push_back({path + " (Array)", mutableValue});
+        
+        // 配列の子要素も再帰的に処理
+        for (size_t i = 0; i < value.size(); ++i) {
+            json* childPtr = &((*mutableValue)[i]);
+            collectAddTargets(value[i], targets, path + "[" + std::to_string(i) + "]", childPtr);
+        }
+    }
+}
+
+bool GraphGUI::handleValueInput(json* targetJson, const char* keyBuffer, int valueType, bool shouldAdd, bool isObject) {
+    static char valueBuffer[1024] = "";
+    static bool boolValue = false;
+    bool changed = false;
+    
+    // 値入力UI（型に応じて変更）
+    switch (valueType) {
+        case 0: // String
+            ImGui::InputText("Value##input", valueBuffer, sizeof(valueBuffer));
+            if (shouldAdd) {
+                if (isObject && strlen(keyBuffer) > 0) {
+                    (*targetJson)[keyBuffer] = std::string(valueBuffer);
+                    changed = true;
+                } else if (!isObject) {
+                    targetJson->push_back(std::string(valueBuffer));
+                    changed = true;
+                }
+            }
+            break;
+            
+        case 1: // Number
+            ImGui::InputText("Value (number)##input", valueBuffer, sizeof(valueBuffer));
+            if (shouldAdd) {
+                try {
+                    double num = std::stod(valueBuffer);
+                    if (isObject && strlen(keyBuffer) > 0) {
+                        (*targetJson)[keyBuffer] = num;
+                        changed = true;
+                    } else if (!isObject) {
+                        targetJson->push_back(num);
+                        changed = true;
+                    }
+                } catch (...) {
+                    // 無効な数値の場合は文字列として扱う
+                    if (isObject && strlen(keyBuffer) > 0) {
+                        (*targetJson)[keyBuffer] = std::string(valueBuffer);
+                        changed = true;
+                    } else if (!isObject) {
+                        targetJson->push_back(std::string(valueBuffer));
+                        changed = true;
+                    }
+                }
+            }
+            break;
+            
+        case 2: // Boolean
+            ImGui::Checkbox("Value##boolInput", &boolValue);
+            if (shouldAdd) {
+                if (isObject && strlen(keyBuffer) > 0) {
+                    (*targetJson)[keyBuffer] = boolValue;
+                    changed = true;
+                } else if (!isObject) {
+                    targetJson->push_back(boolValue);
+                    changed = true;
+                }
+            }
+            break;
+            
+        case 3: // Object
+            if (shouldAdd) {
+                if (isObject && strlen(keyBuffer) > 0) {
+                    (*targetJson)[keyBuffer] = json::object();
+                    changed = true;
+                } else if (!isObject) {
+                    targetJson->push_back(json::object());
+                    changed = true;
+                }
+            }
+            break;
+            
+        case 4: // Array
+            if (shouldAdd) {
+                if (isObject && strlen(keyBuffer) > 0) {
+                    (*targetJson)[keyBuffer] = json::array();
+                    changed = true;
+                } else if (!isObject) {
+                    targetJson->push_back(json::array());
+                    changed = true;
+                }
+            }
+            break;
+    }
+    
+    if (changed) {
+        memset(valueBuffer, 0, sizeof(valueBuffer));
+        boolValue = false;
+    }
+    
+    return changed;
+}
+
+void GraphGUI::expandTreeNodePath(const std::string& targetName) {
+    // TreeNodeが常に展開されているため、この機能は不要
+    // 将来的に開閉機能を復活させる場合のために関数は残しておく
 }
