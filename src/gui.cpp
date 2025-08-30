@@ -135,23 +135,78 @@ void GraphGUI::setupFonts() {
     static bool fontInitialized = false;
     if (fontInitialized) return;
     
-    // フォント設定（シンプルで安全な設定）
+    // フォント設定（日本語対応）
     ImGuiIO& io = ImGui::GetIO();
     
-    // デフォルトフォントを使用（最も安全）
-    io.Fonts->AddFontDefault();
+    // 日本語文字範囲を含むグリフ範囲を設定
+    static const ImWchar japanese_ranges[] = {
+        0x0020, 0x00FF, // Basic Latin + Latin Supplement
+        0x2000, 0x206F, // General Punctuation
+        0x3000, 0x30FF, // CJK Symbols and Punctuations, Hiragana, Katakana
+        0x31F0, 0x31FF, // Katakana Phonetic Extensions
+        0xFF00, 0xFFEF, // Half-width characters
+        0x4e00, 0x9FAF, // CJK Ideograms (一般的な漢字)
+        0
+    };
     
-    // Consolasフォントを試す（オプション）
     ImFontConfig fontConfig;
-    fontConfig.MergeMode = false;  // マージしない
-    ImFont* consolasFont = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/consola.ttf", 16.0f, &fontConfig);
+    fontConfig.MergeMode = false;
+    fontConfig.PixelSnapH = true;
     
-    if (consolasFont) {
-        std::cout << "Consolas font loaded successfully" << std::endl;
-        // Consolasフォントをデフォルトとして設定
-        io.FontDefault = consolasFont;
+    ImFont* font = nullptr;
+    
+    // 最初にConsolasを試す（英語部分用）
+    font = io.Fonts->AddFontFromFileTTF("C:/Windows/Fonts/consola.ttf", 16.0f, &fontConfig);
+    if (font) {
+        std::cout << "Consolas font loaded for Latin characters" << std::endl;
+        
+        // Consolasに日本語文字をマージ
+        fontConfig.MergeMode = true;  // マージモードに変更
+        
+        // 日本語フォントをマージする順序
+        const char* japanese_fonts[] = {
+            "C:/Windows/Fonts/meiryo.ttc",       // メイリオ
+            "C:/Windows/Fonts/BIZ-UDGothicR.ttc", // BIZ UDゴシック
+            "C:/Windows/Fonts/msgothic.ttc",     // MS Gothic (フォールバック)
+        };
+        
+        for (const char* jp_font : japanese_fonts) {
+            ImFont* jp_font_ptr = io.Fonts->AddFontFromFileTTF(jp_font, 16.0f, &fontConfig, japanese_ranges);
+            if (jp_font_ptr) {
+                std::cout << "Japanese font merged: " << jp_font << std::endl;
+                break;  // 最初に成功したものを使用
+            }
+        }
+        
+        io.FontDefault = font;
     } else {
-        std::cout << "Using default font" << std::endl;
+        // Consolasが使えない場合、日本語フォントから選択
+        fontConfig.MergeMode = false;  // マージしない
+        
+        // メイリオ、UD系フォントを試行
+        const char* fallback_fonts[] = {
+            "C:/Windows/Fonts/meiryo.ttc",       // メイリオ
+            "C:/Windows/Fonts/meiryob.ttf",      // メイリオ Bold
+            "C:/Windows/Fonts/BIZ-UDGothicR.ttc", // BIZ UDゴシック Regular
+            "C:/Windows/Fonts/BIZ-UDPGothicR.ttc", // BIZ UDPゴシック Regular
+            "C:/Windows/Fonts/UDDigiKyokashoN-R.ttc", // UD デジタル教科書体
+            "C:/Windows/Fonts/msgothic.ttc",     // MS Gothic (最終フォールバック)
+        };
+        
+        for (const char* font_path : fallback_fonts) {
+            font = io.Fonts->AddFontFromFileTTF(font_path, 16.0f, &fontConfig, japanese_ranges);
+            if (font) {
+                std::cout << "Font loaded: " << font_path << std::endl;
+                io.FontDefault = font;
+                break;
+            }
+        }
+        
+        // すべて失敗した場合はデフォルトフォント
+        if (!font) {
+            io.Fonts->AddFontDefault();
+            std::cout << "Using default font" << std::endl;
+        }
     }
     
     // フォントアトラスを構築
